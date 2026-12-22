@@ -2,78 +2,83 @@
 declare(strict_types=1);
 
 // ╔═══════════════════════════════════════════════════════════════════╗
-// ║       ДОМАШКИИ — @domashkii_bot · единый файл бота              ║
+// ║       ДОМАШКИИ — @domashkii_bot · единый файл (Vercel+Turso)    ║
 // ║  Webhook + AI (vision/text) + Stars + ForceSub + HTML-админка    ║
 // ╚═══════════════════════════════════════════════════════════════════╝
 //
-// ЗАПУСК:
-//   1. Отредактируйте настройки ниже (BOT_TOKEN, API_KEY, ADMIN_IDS...)
-//   2. Загрузите файл на PHP 8.1+ хостинг (shared или VPS)
-//   3. Откройте https://ваш-домен/bot.php — войдите ADMIN_PASSWORD
-//   4. В админке нажмите "Установить webhook"
-//   5. Пишите боту @domashkii_bot /start
+// VERCEL ENV VARIABLES (Settings → Environment Variables):
+//   TURSO_DATABASE_URL   libsql://ваша-база.turso.io
+//   TURSO_AUTH_TOKEN     токен Turso
+//   BOT_TOKEN            от @BotFather
+//   BOT_USERNAME         domashkii_bot
+//   WEBHOOK_SECRET       openssl rand -hex 32
+//   ADMIN_IDS            123456789
+//   ADMIN_PASSWORD       длинный пароль
+//   API_BASE_URL         https://ваш-шлюз/v1
+//   API_KEY              ваш ключ
+//
+// После деплоя: откройте https://<project>.vercel.app → войдите →
+// на дашборде нажмите "Установить webhook".
 
 // ═════════════════════════════════════════════════════════════════════
-//                            НАСТРОЙКИ
+//                     КОНФИГ ИЗ ПЕРЕМЕННЫХ ОКРУЖЕНИЯ
 // ═════════════════════════════════════════════════════════════════════
 
-// Telegram
-const BOT_TOKEN       = '8941296442:AAEgyCtXEwTeYbDy_jyk0rfuSbt5iPWU_O4';       // @BotFather → domashkii_bot
-const BOT_USERNAME    = 'domashkii_bot';         // без @
-const WEBHOOK_SECRET  = 'CHANGE_ME_RANDOM_HEX';  // openssl rand -hex 32
-const ADMIN_IDS       = '123456789';             // ваш Telegram ID через запятую
-const ADMIN_PASSWORD  = 'CHANGE_ME_STRONG';      // пароль веб-панели
-
-// AI-шлюз (OpenAI-совместимый)
-const API_BASE_URL    = 'https://api.example.ru/v1'; // URL вашего шлюза
-const API_KEY         = 'PASTE_API_KEY';
-const MODEL_VISION    = 'gemini-3.8-flash';          // фото задач
-const MODEL_TEXT      = 'deepseek-v4.1-flash-1214';  // текст задач
-const MODEL_FALLBACK  = 'claude-sonnet';             // если основная упала
-const MAX_TOKENS      = 1200;
-const TEMPERATURE     = 0.2;
-
-// Бизнес-логика
-const FREE_DAILY          = 3;    // бесплатных решений в день
-const SUBSCRIPTION_STARS  = 300;  // цена подписки в Stars
-const SUBSCRIPTION_DAYS   = 30;   // длительность подписки
-const MAX_TEXT_LENGTH     = 4000; // макс. длина одного сообщения
-const BROADCAST_DELAY_US  = 50000;// 50 мс между сообщениями в рассылке
-
-// Хранилище
-const DB_PATH = __DIR__ . '/bot.db';
-
-// ═════════════════════════════════════════════════════════════════════
-//                       ПРОВЕРКА КОНФИГА
-// ═════════════════════════════════════════════════════════════════════
-
-if (BOT_TOKEN === 'PASTE_BOT_TOKEN') {
-    http_response_code(500);
-    exit('Ошибка: задайте BOT_TOKEN в настройках.');
+function env(string $k, ?string $default = null): ?string {
+    $v = getenv($k);
+    if ($v === false) $v = $_ENV[$k] ?? $_SERVER[$k] ?? null;
+    return ($v === null || $v === '') ? $default : $v;
 }
-if (ADMIN_PASSWORD === 'CHANGE_ME_STRONG') {
-    http_response_code(500);
-    exit('Ошибка: задайте надёжный ADMIN_PASSWORD.');
-}
-if (API_KEY === 'PASTE_API_KEY') {
-    http_response_code(500);
-    exit('Ошибка: задайте API_KEY.');
+
+function cfg(): array {
+    static $c = null;
+    if ($c !== null) return $c;
+    $c = [
+        'bot_token'       => (string) env('BOT_TOKEN'),
+        'bot_username'    => (string) env('BOT_USERNAME', 'domashkii_bot'),
+        'webhook_secret'  => (string) env('WEBHOOK_SECRET', ''),
+        'admin_ids'       => (string) env('ADMIN_IDS', ''),
+        'admin_password'  => (string) env('ADMIN_PASSWORD'),
+        'api_base'        => rtrim((string) env('API_BASE_URL', 'https://api.openai.com/v1'), '/'),
+        'api_key'         => (string) env('API_KEY'),
+        'model_vision'    => (string) env('MODEL_VISION', 'gemini-3.8-flash'),
+        'model_text'      => (string) env('MODEL_TEXT', 'deepseek-v4.1-flash-1214'),
+        'model_fallback'  => (string) env('MODEL_FALLBACK', 'claude-sonnet'),
+        'free_daily'      => (int) env('FREE_DAILY', '3'),
+        'sub_stars'       => (int) env('SUBSCRIPTION_STARS', '300'),
+        'sub_days'        => (int) env('SUBSCRIPTION_DAYS', '30'),
+        'turso_url'       => (string) env('TURSO_DATABASE_URL'),
+        'turso_token'     => (string) env('TURSO_AUTH_TOKEN'),
+    ];
+    return $c;
 }
 
 // ═════════════════════════════════════════════════════════════════════
-//                         ХЕЛПЕРЫ
+//                     ПРОВЕРКА КОНФИГА
+// ═════════════════════════════════════════════════════════════════════
+
+$cfg = cfg();
+if ($cfg['bot_token'] === '') { http_response_code(500); exit('BOT_TOKEN не задан'); }
+if ($cfg['admin_password'] === '') { http_response_code(500); exit('ADMIN_PASSWORD не задан'); }
+if ($cfg['api_key'] === '') { http_response_code(500); exit('API_KEY не задан'); }
+if ($cfg['turso_url'] === '' || $cfg['turso_token'] === '') {
+    http_response_code(500); exit('TURSO_DATABASE_URL / TURSO_AUTH_TOKEN не заданы');
+}
+
+// ═════════════════════════════════════════════════════════════════════
+//                    ХЕЛПЕРЫ
 // ═════════════════════════════════════════════════════════════════════
 
 function isAdmin(int $uid): bool {
     static $ids = null;
     if ($ids === null) {
-        $ids = array_map('intval', array_filter(explode(',', ADMIN_IDS), 'strlen'));
+        $ids = array_map('intval', array_filter(explode(',', cfg()['admin_ids']), 'strlen'));
     }
     return in_array($uid, $ids, true);
 }
 
 function adminToken(): string {
-    return hash('sha256', ADMIN_PASSWORD . '::' . BOT_TOKEN);
+    return hash('sha256', cfg()['admin_password'] . '::' . cfg()['bot_token']);
 }
 
 function creditsPacks(): array {
@@ -90,28 +95,134 @@ function currentUrl(): string {
 }
 
 // ═════════════════════════════════════════════════════════════════════
-//                            БАЗА ДАННЫХ
+//               TURSO · HTTP API через curl (без зависимостей)
 // ═════════════════════════════════════════════════════════════════════
+//
+// Turso поддерживает libSQL HTTP API: POST /v2/pipeline
+// Формат запроса: {"requests":[{"type":"execute","stmt":{"sql":"...","args":[{"type":"text","value":"x"}, ...]}}]}
+// Ответ: {"results":[{"type":"ok","response":{"result":{"rows":[[{"value":"..."}...]],"cols":[{"name":"..."}...]}}}]}
+//
+// Ниже — упрощённая обёртка под наши нужды.
 
-function db(): PDO {
-    static $pdo = null;
-    if ($pdo === null) {
-        $dir = dirname(DB_PATH);
-        if (!is_writable($dir)) {
-            throw new RuntimeException("Каталог $dir недоступен для записи.");
-        }
-        $pdo = new PDO('sqlite:' . DB_PATH);
-        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-        $pdo->exec('PRAGMA journal_mode=WAL');
-        $pdo->exec('PRAGMA foreign_keys=ON');
+function tursoRequest(array $statements): array {
+    $c = cfg();
+    $url = rtrim($c['turso_url'], '/');
+
+    // libsql://host → https://host
+    if (str_starts_with($url, 'libsql://')) {
+        $url = 'https://' . substr($url, strlen('libsql://'));
     }
-    return $pdo;
+
+    $requests = [];
+    foreach ($statements as $st) {
+        $args = [];
+        foreach ($st['args'] ?? [] as $a) {
+            if ($a === null)      $args[] = ['type' => 'null'];
+            elseif (is_int($a))   $args[] = ['type' => 'integer', 'value' => (string) $a];
+            elseif (is_float($a)) $args[] = ['type' => 'float',   'value' => (string) $a];
+            else                  $args[] = ['type' => 'text',    'value' => (string) $a];
+        }
+        $requests[] = [
+            'type' => 'execute',
+            'stmt' => ['sql' => $st['sql'], 'args' => $args],
+        ];
+    }
+
+    $ch = curl_init("$url/v2/pipeline");
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => json_encode(['requests' => $requests], JSON_UNESCAPED_UNICODE),
+        CURLOPT_HTTPHEADER     => [
+            'Authorization: Bearer ' . $c['turso_token'],
+            'Content-Type: application/json',
+        ],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 30,
+    ]);
+    $resp = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($resp === false) throw new RuntimeException('Turso: curl failed');
+    if ($code >= 400)    throw new RuntimeException("Turso HTTP $code: " . substr($resp, 0, 300));
+
+    $data = json_decode($resp, true);
+    if (!is_array($data)) throw new RuntimeException('Turso: bad JSON');
+
+    return $data['results'] ?? [];
 }
 
+/**
+ * Выполнить SELECT, вернуть массив ассоциативных строк.
+ */
+function dbSelect(string $sql, array $args = []): array {
+    $results = tursoRequest([['sql' => $sql, 'args' => $args]]);
+    $r = $results[0] ?? null;
+    if (($r['type'] ?? '') !== 'ok') {
+        throw new RuntimeException('Turso select error: ' . json_encode($r));
+    }
+    $res = $r['response']['result'] ?? [];
+    $cols = array_map(fn($c) => $c['name'], $res['cols'] ?? []);
+    $rows = [];
+    foreach ($res['rows'] ?? [] as $row) {
+        $assoc = [];
+        foreach ($cols as $i => $name) {
+            $assoc[$name] = $row[$i]['value'] ?? null;
+        }
+        $rows[] = $assoc;
+    }
+    return $rows;
+}
+
+/**
+ * Выполнить SELECT, вернуть первую строку или null.
+ */
+function dbSelectOne(string $sql, array $args = []): ?array {
+    return dbSelect($sql, $args)[0] ?? null;
+}
+
+/**
+ * Выполнить SELECT, вернуть первое значение (скаляр).
+ */
+function dbScalar(string $sql, array $args = []) {
+    $r = dbSelectOne($sql, $args);
+    if ($r === null) return null;
+    return array_values($r)[0] ?? null;
+}
+
+/**
+ * Выполнить INSERT/UPDATE/DELETE (один или несколько запросов).
+ */
+function dbExec(string $sql, array $args = []): void {
+    $results = tursoRequest([['sql' => $sql, 'args' => $args]]);
+    $r = $results[0] ?? null;
+    if (($r['type'] ?? '') !== 'ok') {
+        throw new RuntimeException('Turso exec error: ' . json_encode($r));
+    }
+}
+
+/**
+ * Пакетное выполнение (несколько SQL за один запрос — быстрее).
+ */
+function dbBatch(array $statements): void {
+    if (empty($statements)) return;
+    $results = tursoRequest($statements);
+    foreach ($results as $r) {
+        if (($r['type'] ?? '') !== 'ok') {
+            throw new RuntimeException('Turso batch error: ' . json_encode($r));
+        }
+    }
+}
+
+// ═════════════════════════════════════════════════════════════════════
+//                     СХЕМА (один раз при первом запросе)
+// ═════════════════════════════════════════════════════════════════════
+
 function initDb(): void {
-    db()->exec("
-        CREATE TABLE IF NOT EXISTS users (
+    static $done = false;
+    if ($done) return;
+    dbBatch([
+        ['sql' => "CREATE TABLE IF NOT EXISTS users (
             user_id INTEGER PRIMARY KEY,
             username TEXT,
             first_name TEXT,
@@ -125,72 +236,81 @@ function initDb(): void {
             total_spent INTEGER DEFAULT 0,
             admin_state TEXT,
             admin_data TEXT
-        );
-        CREATE TABLE IF NOT EXISTS payments (
+        )"],
+        ['sql' => "CREATE TABLE IF NOT EXISTS payments (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER,
             amount INTEGER,
             currency TEXT,
             payload TEXT,
             created_at TEXT
-        );
-        CREATE TABLE IF NOT EXISTS mandatory_channels (
+        )"],
+        ['sql' => "CREATE TABLE IF NOT EXISTS mandatory_channels (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             channel_id TEXT UNIQUE,
             channel_username TEXT,
             title TEXT,
             invite_link TEXT,
             added_at TEXT
-        );
-        CREATE INDEX IF NOT EXISTS idx_users_day ON users(day);
-        CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id);
-    ");
+        )"],
+        ['sql' => "CREATE INDEX IF NOT EXISTS idx_users_day ON users(day)"],
+        ['sql' => "CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id)"],
+    ]);
+    $done = true;
 }
 
 function today(): string { return date('Y-m-d'); }
 
+// ═════════════════════════════════════════════════════════════════════
+//                     ЛОГИКА ПОЛЬЗОВАТЕЛЕЙ
+// ═════════════════════════════════════════════════════════════════════
+
 function ensureUser(int $id, ?string $un = null, ?string $fn = null): void {
     $t = today();
-    db()->prepare('INSERT OR IGNORE INTO users(user_id, username, first_name, created_at, day) VALUES(?, ?, ?, ?, ?)')
-        ->execute([$id, $un, $fn, $t, $t]);
+    dbExec(
+        'INSERT OR IGNORE INTO users(user_id, username, first_name, created_at, day) VALUES(?, ?, ?, ?, ?)',
+        [$id, $un, $fn, $t, $t]
+    );
     if ($un !== null || $fn !== null) {
-        db()->prepare('UPDATE users SET username = COALESCE(?, username), first_name = COALESCE(?, first_name) WHERE user_id = ?')
-            ->execute([$un, $fn, $id]);
+        dbExec(
+            'UPDATE users SET username = COALESCE(?, username), first_name = COALESCE(?, first_name) WHERE user_id = ?',
+            [$un, $fn, $id]
+        );
     }
 }
 
 function getUser(int $id): ?array {
-    $s = db()->prepare('SELECT * FROM users WHERE user_id = ?');
-    $s->execute([$id]);
-    return $s->fetch() ?: null;
+    return dbSelectOne('SELECT * FROM users WHERE user_id = ?', [$id]);
 }
 
 function consumeRequest(int $uid): array {
     $t = today();
     ensureUser($uid);
-    $s = db()->prepare('SELECT day, used_today, credits, sub_until FROM users WHERE user_id = ?');
-    $s->execute([$uid]);
-    $r = $s->fetch();
+
+    $r = dbSelectOne(
+        'SELECT day, used_today, credits, sub_until FROM users WHERE user_id = ?',
+        [$uid]
+    ) ?? [];
 
     $used = (int) ($r['used_today'] ?? 0);
-    if ($r['day'] !== $t) {
+    if (($r['day'] ?? null) !== $t) {
         $used = 0;
-        db()->prepare('UPDATE users SET day = ?, used_today = 0 WHERE user_id = ?')->execute([$t, $uid]);
+        dbExec('UPDATE users SET day = ?, used_today = 0 WHERE user_id = ?', [$t, $uid]);
     }
 
     if (!empty($r['sub_until']) && $r['sub_until'] >= $t) {
-        db()->prepare('UPDATE users SET used_today = ?, total_requests = total_requests + 1 WHERE user_id = ?')
-            ->execute([$used + 1, $uid]);
+        dbExec('UPDATE users SET used_today = ?, total_requests = total_requests + 1 WHERE user_id = ?',
+            [$used + 1, $uid]);
         return ['allowed' => true, 'mode' => 'sub'];
     }
-    if ($used < FREE_DAILY) {
-        db()->prepare('UPDATE users SET used_today = ?, total_requests = total_requests + 1 WHERE user_id = ?')
-            ->execute([$used + 1, $uid]);
+    if ($used < cfg()['free_daily']) {
+        dbExec('UPDATE users SET used_today = ?, total_requests = total_requests + 1 WHERE user_id = ?',
+            [$used + 1, $uid]);
         return ['allowed' => true, 'mode' => 'free'];
     }
     if ((int) ($r['credits'] ?? 0) > 0) {
-        db()->prepare('UPDATE users SET credits = credits - 1, total_requests = total_requests + 1 WHERE user_id = ?')
-            ->execute([$uid]);
+        dbExec('UPDATE users SET credits = credits - 1, total_requests = total_requests + 1 WHERE user_id = ?',
+            [$uid]);
         return ['allowed' => true, 'mode' => 'credits'];
     }
     return ['allowed' => false, 'mode' => 'limit'];
@@ -199,70 +319,219 @@ function consumeRequest(int $uid): array {
 function getBalance(int $uid): array {
     $t = today();
     ensureUser($uid);
-    $s = db()->prepare('SELECT day, used_today, credits, sub_until FROM users WHERE user_id = ?');
-    $s->execute([$uid]);
-    $r = $s->fetch();
-    $used = $r['day'] === $t ? (int) ($r['used_today'] ?? 0) : 0;
+    $r = dbSelectOne('SELECT day, used_today, credits, sub_until FROM users WHERE user_id = ?', [$uid]) ?? [];
+    $used = ($r['day'] ?? '') === $t ? (int) ($r['used_today'] ?? 0) : 0;
     return [
-        'free_left'  => max(0, FREE_DAILY - $used),
+        'free_left'  => max(0, cfg()['free_daily'] - $used),
         'credits'    => (int) ($r['credits'] ?? 0),
         'sub_active' => !empty($r['sub_until']) && $r['sub_until'] >= $t,
-        'sub_until'  => $r['sub_until'],
+        'sub_until'  => $r['sub_until'] ?? null,
     ];
 }
 
 function addCredits(int $uid, int $n): void {
     ensureUser($uid);
-    db()->prepare('UPDATE users SET credits = credits + ? WHERE user_id = ?')->execute([$n, $uid]);
+    dbExec('UPDATE users SET credits = credits + ? WHERE user_id = ?', [$n, $uid]);
 }
 
 function addSubscription(int $uid, int $days): string {
     ensureUser($uid);
     $t = today();
-    $s = db()->prepare('SELECT sub_until FROM users WHERE user_id = ?');
-    $s->execute([$uid]);
-    $cur = $s->fetchColumn();
+    $cur = dbScalar('SELECT sub_until FROM users WHERE user_id = ?', [$uid]);
     $base = ($cur && $cur >= $t) ? new DateTime($cur) : new DateTime($t);
     $new = (clone $base)->modify("+$days days")->format('Y-m-d');
-    db()->prepare('UPDATE users SET sub_until = ? WHERE user_id = ?')->execute([$new, $uid]);
+    dbExec('UPDATE users SET sub_until = ? WHERE user_id = ?', [$new, $uid]);
     return $new;
 }
 
 function recordPayment(int $uid, int $amt, string $cur, string $payload): void {
-    db()->prepare('INSERT INTO payments(user_id, amount, currency, payload, created_at) VALUES(?, ?, ?, ?, ?)')
-        ->execute([$uid, $amt, $cur, $payload, date('c')]);
-    db()->prepare('UPDATE users SET total_spent = total_spent + ? WHERE user_id = ?')->execute([$amt, $uid]);
+    dbExec(
+        'INSERT INTO payments(user_id, amount, currency, payload, created_at) VALUES(?, ?, ?, ?, ?)',
+        [$uid, $amt, $cur, $payload, date('c')]
+    );
+    dbExec('UPDATE users SET total_spent = total_spent + ? WHERE user_id = ?', [$amt, $uid]);
 }
 
 function banUser(int $uid, bool $b): void {
     ensureUser($uid);
-    db()->prepare('UPDATE users SET is_banned = ? WHERE user_id = ?')->execute([$b ? 1 : 0, $uid]);
+    dbExec('UPDATE users SET is_banned = ? WHERE user_id = ?', [$b ? 1 : 0, $uid]);
 }
 
 function isBanned(int $uid): bool {
-    $s = db()->prepare('SELECT is_banned FROM users WHERE user_id = ?');
-    $s->execute([$uid]);
-    return (bool) $s->fetchColumn();
+    $v = dbScalar('SELECT is_banned FROM users WHERE user_id = ?', [$uid]);
+    return (bool) $v;
 }
 
 function getChannels(): array {
-    return db()->query('SELECT * FROM mandatory_channels')->fetchAll();
+    return dbSelect('SELECT * FROM mandatory_channels');
 }
 
 function addChannel(string $cid, ?string $un, string $title, ?string $link): void {
-    db()->prepare('INSERT OR REPLACE INTO mandatory_channels(channel_id, channel_username, title, invite_link, added_at) VALUES(?, ?, ?, ?, ?)')
-        ->execute([$cid, $un, $title, $link, date('c')]);
+    dbExec(
+        'INSERT OR REPLACE INTO mandatory_channels(channel_id, channel_username, title, invite_link, added_at) VALUES(?, ?, ?, ?, ?)',
+        [$cid, $un, $title, $link, date('c')]
+    );
 }
 
 function removeChannel(string $cid): void {
-    db()->prepare('DELETE FROM mandatory_channels WHERE channel_id = ?')->execute([$cid]);
+    dbExec('DELETE FROM mandatory_channels WHERE channel_id = ?', [$cid]);
 }
 
 function getStats(): array {
     $t = today();
-    $p = db();
     return [
-        'total_users'    => (int) $p->query('SELECT COUNT(*) FROM users')->fetchColumn(),
+        'total_users'    => (int) dbScalar('SELECT COUNT(*) FROM users'),
+        'active_today'   => (int) dbScalar('SELECT COUNT(*) FROM users WHERE day = ?', [$t]),
+        'total_requests' => (int) dbScalar('SELECT COALESCE(SUM(total_requests), 0) FROM users'),
+        'total_revenue'  => (int) dbScalar('SELECT COALESCE(SUM(amount), 0) FROM payments'),
+        'total_payments' => (int) dbScalar('SELECT COUNT(*) FROM payments'),
+        'subs_active'    => (int) dbScalar('SELECT COUNT(*) FROM users WHERE sub_until >= ?', [$t]),
+        'banned'         => (int) dbScalar('SELECT COUNT(*) FROM users WHERE is_banned = 1'),
+    ];
+}
+
+function getAllUserIds(): array {
+    $rows = dbSelect('SELECT user_id FROM users WHERE is_banned = 0');
+    return array_map(fn($r) => (int) $r['user_id'], $rows);
+}
+
+function getRecentPayments(int $n = 100): array {
+    return dbSelect('SELECT * FROM payments ORDER BY id DESC LIMIT ?', [$n]);
+}
+
+function setAdminState(int $uid, ?string $st, ?array $data = null): void {
+    ensureUser($uid);
+    dbExec(
+        'UPDATE users SET admin_state = ?, admin_data = ? WHERE user_id = ?',
+        [$st, $data ? json_encode($data, JSON_UNESCAPED_UNICODE) : null, $uid]
+    );
+}
+
+function getAdminState(int $uid): array {
+    $r = dbSelectOne('SELECT admin_state, admin_data FROM users WHERE user_id = ?', [$uid]) ?? [];
+    return [
+        'state' => $r['admin_state'] ?? null,
+        'data'  => !empty($r['admin_data']) ? json_decode($r['admin_data'], true) : null,
+    ];
+}
+
+// ═════════════════════════════════════════════════════════════════════
+//                          TELEGRAM API
+// ═════════════════════════════════════════════════════════════════════
+
+function tg(string $method, array $params = []): array {
+    $ch = curl_init('https://api.telegram.org/bot' . cfg()['bot_token'] . '/' . $method);
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => json_encode($params, JSON_UNESCAPED_UNICODE),
+        CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 30,
+    ]);
+    $resp = curl_exec($ch);
+    if ($resp === false) { error_log("TG $method: " . curl_error($ch)); curl_close($ch); return []; }
+    curl_close($ch);
+    $data = json_decode($resp, true);
+    if (!empty($data) && ($data['ok'] ?? false) === false) {
+        error_log("TG $method: " . ($data['description'] ?? 'unknown'));
+    }
+    return $data ?? [];
+}
+
+function tgDownload(string $path): string {
+    $ch = curl_init('https://api.telegram.org/file/bot' . cfg()['bot_token'] . '/' . $path);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30]);
+    $data = curl_exec($ch);
+    curl_close($ch);
+    return $data === false ? '' : $data;
+}
+
+function tgSend(int $chatId, string $text, ?array $kb = null, ?int $editId = null): array {
+    $p = ['chat_id' => $chatId, 'text' => $text];
+    if ($kb !== null) $p['reply_markup'] = ['inline_keyboard' => $kb];
+    if ($editId !== null) {
+        $p['message_id'] = $editId;
+        return tg('editMessageText', $p);
+    }
+    return tg('sendMessage', $p);
+}
+
+function tgAnswer(string $cbId, string $text = '', bool $alert = false): array {
+    $p = ['callback_query_id' => $cbId];
+    if ($text !== '') $p['text'] = $text;
+    if ($alert) $p['show_alert'] = true;
+    return tg('answerCallbackQuery', $p);
+}
+
+// ═════════════════════════════════════════════════════════════════════
+//                      AI · маршрутизация моделей
+// ═════════════════════════════════════════════════════════════════════
+
+function systemPrompt(): string {
+    return "Ты — ДомашкИИ, помощник по домашним заданиям. Отвечай на русском.\n"
+        . "Правила:\n"
+        . "1. Сначала объясни тему, которая проверяется.\n"
+        . "2. Дай пошаговое решение.\n"
+        . "3. В конце — итоговый ответ.\n"
+        . "4. Если просят только подсказку — не давай финальный ответ.\n"
+        . "5. Если не уверен — честно скажи, не выдумывай.";
+}
+
+function askAI(array $opts): string {
+    $c = cfg();
+    $models = !empty($opts['imageBytes'])
+        ? [$c['model_vision'], $c['model_fallback']]
+        : [$c['model_text'], $c['model_fallback']];
+
+    $lastErr = null;
+    foreach (array_unique($models) as $model) {
+        try {
+            return callModel($model, $opts);
+        } catch (Throwable $e) {
+            $lastErr = $e;
+            error_log("AI model $model failed: " . $e->getMessage());
+        }
+    }
+    throw $lastErr ?? new RuntimeException('All AI models failed');
+}
+
+function callModel(string $model, array $opts): string {
+    $content = [];
+    if (!empty($opts['imageBytes'])) {
+        $mime = $opts['mime'] ?? 'image/jpeg';
+        $content[] = [
+            'type'      => 'image_url',
+            'image_url' => ['url' => "data:$mime;base64," . base64_encode($opts['imageBytes'])],
+        ];
+    }
+    if (!empty($opts['text'])) {
+        $content[] = ['type' => 'text', 'text' => $opts['text']];
+    } else {
+        $content[] = ['type' => 'text', 'text' => 'Реши задачу на изображении.'];
+    }
+
+    $system = systemPrompt();
+    if (!empty($opts['hintOnly'])) $system .= "\nПользователь просит только подсказку.";
+
+    $payload = [
+        'model'    => $model,
+        'messages' => [
+            ['role' => 'system', 'content' => $system],
+            ['role' => 'user',   'content' => $content],
+        ],
+        'temperature' => 0.2,
+        'max_tokens'  => 1200,
+    ];
+
+    $ch = curl_init(cfg()['api_base'] . '/chat/completions');
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE),
+        CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . cfg()['api_key'], 'Content-Type: application/json'],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 90,
+    ]);
+    $resp = curl_execint) $p->query('SELECT COUNT(*) FROM users')->fetchColumn(),
         'active_today'   => (int) $p->query("SELECT COUNT(*) FROM users WHERE day = '$t'")->fetchColumn(),
         'total_requests' => (int) $p->query('SELECT COALESCE(SUM(total_requests), 0) FROM users')->fetchColumn(),
         'total_revenue'  => (int) $p->query('SELECT COALESCE(SUM(amount), 0) FROM payments')->fetchColumn(),
