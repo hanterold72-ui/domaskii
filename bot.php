@@ -18,7 +18,7 @@ declare(strict_types=1);
 // ═════════════════════════════════════════════════════════════════════
 
 // Telegram
-const BOT_TOKEN       = 'PASTE_BOT_TOKEN';       // @BotFather → domashkii_bot
+const BOT_TOKEN       = '8941296442:AAEgyCtXEwTeYbDy_jyk0rfuSbt5iPWU_O4';       // @BotFather → domashkii_bot
 const BOT_USERNAME    = 'domashkii_bot';         // без @
 const WEBHOOK_SECRET  = 'CHANGE_ME_RANDOM_HEX';  // openssl rand -hex 32
 const ADMIN_IDS       = '123456789';             // ваш Telegram ID через запятую
