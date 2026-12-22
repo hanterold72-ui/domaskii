@@ -1,0 +1,10 @@
+{
+    "name": "domashkii/bot",
+    "description": "ДомашкИИ — Telegram-бот для решения домашних заданий",
+    "require": {
+        "php": ">=8.1",
+        "ext-curl": "*",
+        "ext-json": "*",
+        "ext-mbstring": "*"
+    }
+}
