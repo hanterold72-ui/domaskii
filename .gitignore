@@ -1,0 +1,6 @@
+bot.db
+bot.db-wal
+bot.db-shm
+.env
+*.log
+vendor/
