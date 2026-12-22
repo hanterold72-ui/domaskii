@@ -1,1 +1,12 @@
-{"version":2,"services":{"app":{"runtime":"container","dockerfile":"Dockerfile.vercel"}},"routes":[{"src":"/(.*)","dest":"/app"}]}
+{
+  "version": 2,
+  "services": {
+    "app": {
+      "runtime": "container",
+      "dockerfile": "Dockerfile"
+    }
+  },
+  "routes": [
+    { "src": "/(.*)", "dest": "/app" }
+  ]
+}
