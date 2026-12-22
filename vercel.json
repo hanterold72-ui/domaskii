@@ -3,7 +3,7 @@
   "services": {
     "app": {
       "runtime": "container",
-      "dockerfile": "Dockerfile"
+      "entrypoint": "Dockerfile"
     }
   },
   "routes": [
